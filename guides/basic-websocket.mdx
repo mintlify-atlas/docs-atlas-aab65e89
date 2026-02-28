@@ -1,0 +1,149 @@
+---
+title: Basic WebSocket Server
+description: Learn how to create a simple echo server with Next WS
+---
+
+This guide walks you through creating your first WebSocket server with Next WS - a simple echo server that sends back any message it receives.
+
+<Steps>
+
+<Step title="Install Next WS">
+
+First, install the required dependencies:
+
+```bash
+npm install next-ws ws
+```
+
+Add the prepare script to your `package.json`:
+
+```json
+{
+  "scripts": {
+    "prepare": "next-ws patch"
+  }
+}
+```
+
+This ensures Next.js is patched with WebSocket support every time you install dependencies.
+
+</Step>
+
+<Step title="Create the WebSocket Route">
+
+Create a new API route file anywhere in your app directory. For example, `app/api/ws/route.ts`:
+
+```ts
+export function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer
+) {
+  console.log('A client connected');
+
+  client.on('message', (message) => {
+    console.log('Received message:', message);
+    client.send(message);
+  });
+
+  client.once('close', () => {
+    console.log('A client disconnected');
+  });
+}
+```
+
+The `UPGRADE` function handles WebSocket connections:
+- **client**: The WebSocket connection for this specific client
+- **server**: The WebSocketServer instance managing all connections
+
+</Step>
+
+<Step title="Add the GET Handler (Optional)">
+
+Optionally, add a GET handler to return a proper upgrade response:
+
+```ts
+export function GET() {
+  const headers = new Headers();
+  headers.set('Connection', 'Upgrade');
+  headers.set('Upgrade', 'websocket');
+  return new Response('Upgrade Required', { status: 426, headers });
+}
+```
+
+This makes it clear that the route expects a WebSocket upgrade request.
+
+</Step>
+
+<Step title="Connect from the Client">
+
+Create a simple client to test your WebSocket server:
+
+```tsx
+'use client';
+
+import { useEffect, useState } from 'react';
+
+export default function Page() {
+  const [socket, setSocket] = useState<WebSocket | null>(null);
+  const [message, setMessage] = useState('');
+  const [received, setReceived] = useState<string[]>([]);
+
+  useEffect(() => {
+    const ws = new WebSocket(`ws://${window.location.host}/api/ws`);
+    
+    ws.addEventListener('message', (event) => {
+      setReceived((prev) => [...prev, event.data]);
+    });
+
+    setSocket(ws);
+
+    return () => ws.close();
+  }, []);
+
+  const sendMessage = () => {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(message);
+      setMessage('');
+    }
+  };
+
+  return (
+    <div>
+      <h1>Echo Server</h1>
+      <input 
+        value={message} 
+        onChange={(e) => setMessage(e.target.value)}
+        placeholder="Type a message..."
+      />
+      <button onClick={sendMessage}>Send</button>
+      <div>
+        {received.map((msg, i) => (
+          <p key={i}>Echo: {msg}</p>
+        ))}
+      </div>
+    </div>
+  );
+}
+```
+
+</Step>
+
+<Step title="Run Your Server">
+
+Start your Next.js development server:
+
+```bash
+npm run dev
+```
+
+Navigate to your page and try sending messages. The server will echo them back to you.
+
+</Step>
+
+</Steps>
+
+## Next Steps
+
+- Learn how to build a [chat application](/guides/chat-application) with multiple clients
+- Explore [error handling](/guides/error-handling) best practices
+- Set up a [custom server](/guides/custom-server) for more control

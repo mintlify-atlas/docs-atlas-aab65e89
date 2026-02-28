@@ -1,0 +1,146 @@
+---
+title: CLI Commands
+description: Command-line interface for patching Next.js to support WebSockets
+---
+
+Next WS provides CLI commands to patch your local Next.js installation to support WebSocket connections.
+
+## next-ws patch
+
+Patches the local Next.js installation to support WebSockets.
+
+```bash
+npx next-ws patch
+```
+
+### Options
+
+<ParamField path="--yes" type="boolean" default={false}>
+  Skip confirmation prompt for unsupported versions. Alias: `-y`
+</ParamField>
+
+### How it Works
+
+The patch command:
+
+1. Detects your installed Next.js version
+2. Validates that the version is supported (minimum required version)
+3. Applies the appropriate patch for your Next.js version
+4. Creates a trace file to track the patch status
+
+### Version Support
+
+- If your Next.js version is **below the minimum**, the command will error and ask you to upgrade
+- If your Next.js version is **within the supported range**, the patch will be applied automatically
+- If your Next.js version is **above the maximum tested version**, you'll see a warning and need to confirm before proceeding
+
+### Usage Examples
+
+```bash
+# Patch with confirmation prompts
+npx next-ws patch
+
+# Patch without confirmation prompts
+npx next-ws patch --yes
+npx next-ws patch -y
+```
+
+<Warning>
+  If you encounter issues with an unsupported Next.js version, please report them at https://github.com/apteryxxyz/next-ws/issues
+</Warning>
+
+---
+
+## next-ws verify
+
+Verifies that the local Next.js installation has been patched correctly.
+
+```bash
+npx next-ws verify
+```
+
+### Options
+
+<ParamField path="--ensure" type="boolean" default={false}>
+  If not patched, automatically run the patch command. Alias: `-e`
+</ParamField>
+
+### How it Works
+
+The verify command:
+
+1. Checks for the existence of a patch trace file
+2. Compares the current Next.js version with the patched version
+3. Reports whether the installation is properly patched
+
+### Exit Codes
+
+- **0**: Next.js has been patched successfully
+- **1**: Next.js has not been patched or was patched with a different version
+
+### Usage Examples
+
+```bash
+# Check if Next.js is patched
+npx next-ws verify
+
+# Check and patch if needed
+npx next-ws verify --ensure
+npx next-ws verify -e
+```
+
+### Common Scenarios
+
+<Tabs>
+  <Tab title="Not Patched">
+    If Next.js hasn't been patched yet:
+
+    ```bash
+    $ npx next-ws verify
+    ✖ Next.js has not been patched, you'll need to run the patch command
+    ```
+
+    Run `npx next-ws patch` to fix this.
+  </Tab>
+
+  <Tab title="Version Mismatch">
+    If you've upgraded Next.js since patching:
+
+    ```bash
+    $ npx next-ws verify
+    ✖ Next.js has been patched with a different version, you'll need to run the patch command
+    ```
+
+    Run `npx next-ws patch` again after upgrading Next.js.
+  </Tab>
+
+  <Tab title="Successfully Patched">
+    When everything is working correctly:
+
+    ```bash
+    $ npx next-ws verify
+    ✓ Next.js has been patched!
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## Integration with CI/CD
+
+You can use the verify command in your CI/CD pipeline to ensure Next.js is properly patched:
+
+```json title="package.json"
+{
+  "scripts": {
+    "postinstall": "next-ws verify --ensure",
+    "build": "next build"
+  }
+}
+```
+
+This ensures that after every `npm install`, Next.js will be patched if needed.
+
+<Note>
+  The `--ensure` flag is useful in automated environments where you want the patch to be applied automatically without manual intervention.
+</Note>

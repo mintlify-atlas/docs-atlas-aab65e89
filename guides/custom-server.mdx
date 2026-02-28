@@ -1,0 +1,204 @@
+---
+title: Custom Server Setup
+description: Use Next WS with a custom Node.js server for more control
+---
+
+Next WS can be used with a custom Node.js server, giving you full control over the HTTP and WebSocket servers. This is useful for production deployments or when you need to customize server behavior.
+
+<Warning>
+Next WS requires a server-based environment and does not work on serverless platforms like Vercel. Use a custom server when deploying to VPS, containers, or other server-based hosting.
+</Warning>
+
+## Server Setup
+
+Create a `server.ts` file in your project root:
+
+```ts server.ts
+import { Server } from 'node:http';
+import { parse } from 'node:url';
+import next from 'next';
+import { setHttpServer, setWebSocketServer } from 'next-ws/server';
+import { WebSocketServer } from 'ws';
+
+const httpServer = new Server();
+setHttpServer(httpServer);
+const webSocketServer = new WebSocketServer({ noServer: true });
+setWebSocketServer(webSocketServer);
+
+const dev = process.env.NODE_ENV !== 'production';
+const hostname = 'localhost';
+const port = Number.parseInt(process.env.PORT ?? '3000', 10);
+const app = next({ dev, hostname, port, customServer: true });
+const handle = app.getRequestHandler();
+
+app.prepare().then(() => {
+  httpServer
+    .on('request', async (req, res) => {
+      if (!req.url) return;
+      const parsedUrl = parse(req.url, true);
+      await handle(req, res, parsedUrl);
+    })
+    .listen(port, () => {
+      console.log(` ▲ Ready on http://${hostname}:${port}`);
+    });
+});
+```
+
+### Key Components
+
+**HTTP Server**
+```ts
+const httpServer = new Server();
+setHttpServer(httpServer);
+```
+Create a Node.js HTTP server and register it with Next WS using `setHttpServer()`.
+
+**WebSocket Server**
+```ts
+const webSocketServer = new WebSocketServer({ noServer: true });
+setWebSocketServer(webSocketServer);
+```
+Create a WebSocket server with `noServer: true` and register it with `setWebSocketServer()`. The `noServer` option means it won't listen on its own port but will piggyback on the HTTP server.
+
+**Next.js App**
+```ts
+const app = next({ dev, hostname, port, customServer: true });
+```
+Initialize Next.js with `customServer: true` to indicate you're using a custom server.
+
+**Request Handler**
+```ts
+httpServer.on('request', async (req, res) => {
+  if (!req.url) return;
+  const parsedUrl = parse(req.url, true);
+  await handle(req, res, parsedUrl);
+});
+```
+Pass all HTTP requests to Next.js for handling.
+
+## Package.json Configuration
+
+Update your `package.json` scripts:
+
+```json package.json
+{
+  "scripts": {
+    "dev": "tsx watch server.ts",
+    "build": "next build",
+    "start": "NODE_ENV=production tsx server.ts",
+    "prepare": "next-ws patch"
+  },
+  "devDependencies": {
+    "tsx": "^4.0.0"
+  }
+}
+```
+
+Install `tsx` for running TypeScript files:
+
+```bash
+npm install -D tsx
+```
+
+## WebSocket Routes
+
+Your WebSocket routes work exactly the same as with the standard setup:
+
+```ts app/api/ws/route.ts
+export function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer,
+) {
+  client.on('message', (message) => {
+    for (const other of server.clients)
+      if (client !== other && other.readyState === other.OPEN)
+        other.send(message);
+  });
+}
+```
+
+## Production Deployment
+
+<Steps>
+
+<Step title="Build Your Application">
+
+```bash
+npm run build
+```
+
+</Step>
+
+<Step title="Start the Production Server">
+
+```bash
+npm start
+```
+
+Or use a process manager like PM2:
+
+```bash
+npm install -g pm2
+pm2 start npm --name "next-ws-app" -- start
+```
+
+</Step>
+
+<Step title="Environment Variables">
+
+Set production environment variables:
+
+```bash
+export NODE_ENV=production
+export PORT=3000
+```
+
+</Step>
+
+</Steps>
+
+## Advanced Configuration
+
+### Custom WebSocket Options
+
+You can pass additional options to the WebSocket server:
+
+```ts
+const webSocketServer = new WebSocketServer({
+  noServer: true,
+  perMessageDeflate: {
+    zlibDeflateOptions: {
+      chunkSize: 1024,
+      memLevel: 7,
+      level: 3,
+    },
+    zlibInflateOptions: {
+      chunkSize: 10 * 1024,
+    },
+    clientNoContextTakeover: true,
+    serverNoContextTakeover: true,
+    serverMaxWindowBits: 10,
+    concurrencyLimit: 10,
+    threshold: 1024,
+  },
+});
+```
+
+### HTTPS Support
+
+For HTTPS/WSS, use the `https` module:
+
+```ts
+import { Server } from 'node:https';
+import { readFileSync } from 'node:fs';
+
+const httpServer = new Server({
+  key: readFileSync('./key.pem'),
+  cert: readFileSync('./cert.pem'),
+});
+```
+
+## Next Steps
+
+- Learn about [error handling](/guides/error-handling) best practices
+- Build a [chat application](/guides/chat-application) with your custom server

@@ -1,0 +1,277 @@
+---
+title: TypeScript Types
+description: Type definitions for Next WS WebSocket handlers and contexts
+---
+
+## UpgradeHandler
+
+The recommended handler type for WebSocket upgrade requests. This is the modern replacement for the deprecated `SocketHandler`.
+
+```ts
+import type { UpgradeHandler } from 'next-ws/server';
+```
+
+### Type Definition
+
+```ts
+type UpgradeHandler = (
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer,
+  request: import('next/server').NextRequest,
+  context: RouteContext<string>,
+) => unknown;
+```
+
+### Parameters
+
+<ParamField path="client" type="WebSocket" required>
+  The WebSocket client instance for the newly upgraded connection
+</ParamField>
+
+<ParamField path="server" type="WebSocketServer" required>
+  The WebSocket server instance, providing access to all connected clients via `server.clients`
+</ParamField>
+
+<ParamField path="request" type="NextRequest" required>
+  The Next.js request object, allowing access to headers, cookies, and other request data
+</ParamField>
+
+<ParamField path="context" type="RouteContext<string>" required>
+  The route context containing dynamic route parameters
+</ParamField>
+
+### Usage
+
+```ts title="app/api/ws/route.ts"
+import type { UpgradeHandler } from 'next-ws/server';
+
+export const UPGRADE: UpgradeHandler = async (
+  client,
+  server,
+  request,
+  context
+) => {
+  console.log('Client connected');
+
+  client.on('message', (data) => {
+    console.log('Received:', data.toString());
+    client.send('Echo: ' + data.toString());
+  });
+
+  client.on('close', () => {
+    console.log('Client disconnected');
+  });
+};
+```
+
+### Example: Chat Room with Dynamic Routes
+
+```ts title="app/[code]/api/ws/route.ts"
+import type { UpgradeHandler, RouteContext } from 'next-ws/server';
+
+export const UPGRADE: UpgradeHandler = async (
+  client,
+  server,
+  request,
+  context: RouteContext<'/[code]/api/ws'>
+) => {
+  const { code } = context.params;
+
+  // Notify others a new user joined
+  for (const other of server.clients) {
+    if (client === other || other.readyState !== other.OPEN) continue;
+    other.send(
+      JSON.stringify({
+        author: 'System',
+        content: `A new user joined the ${code} chat.`,
+      })
+    );
+  }
+
+  // Handle incoming messages
+  client.on('message', (message) => {
+    for (const other of server.clients) {
+      if (client !== other && other.readyState === other.OPEN) {
+        other.send(message);
+      }
+    }
+  });
+
+  // Welcome message
+  client.send(
+    JSON.stringify({
+      author: 'System',
+      content: `Welcome to the ${code} chat!`,
+    })
+  );
+};
+```
+
+---
+
+## RouteContext
+
+Provides type-safe access to dynamic route parameters with full TypeScript inference.
+
+```ts
+import type { RouteContext } from 'next-ws/server';
+```
+
+### Type Definition
+
+```ts
+type RouteContext<Path extends string> = {
+  params: Record<string, string | string[] | undefined> &
+    RouteParams<Path>;
+};
+```
+
+### Route Pattern Matching
+
+The `RouteContext` type automatically infers parameter types from your route pattern:
+
+<ParamField path="[param]" type="string">
+  Single dynamic segment
+</ParamField>
+
+<ParamField path="[...param]" type="string[]">
+  Catch-all segment (required)
+</ParamField>
+
+<ParamField path="[[...param]]" type="string[] | undefined">
+  Optional catch-all segment
+</ParamField>
+
+### Usage Examples
+
+<Tabs>
+  <Tab title="Single Parameter">
+    ```ts title="app/[id]/api/ws/route.ts"
+    import type { RouteContext } from 'next-ws/server';
+
+    export async function UPGRADE(
+      client: import('ws').WebSocket,
+      server: import('ws').WebSocketServer,
+      request: import('next/server').NextRequest,
+      context: RouteContext<'/[id]/api/ws'>
+    ) {
+      const { id } = context.params; // string
+      console.log('Room ID:', id);
+    }
+    ```
+  </Tab>
+
+  <Tab title="Multiple Parameters">
+    ```ts title="app/[org]/[repo]/api/ws/route.ts"
+    import type { RouteContext } from 'next-ws/server';
+
+    export async function UPGRADE(
+      client: import('ws').WebSocket,
+      server: import('ws').WebSocketServer,
+      request: import('next/server').NextRequest,
+      context: RouteContext<'/[org]/[repo]/api/ws'>
+    ) {
+      const { org, repo } = context.params; // both string
+      console.log(`Org: ${org}, Repo: ${repo}`);
+    }
+    ```
+  </Tab>
+
+  <Tab title="Catch-All">
+    ```ts title="app/[...path]/api/ws/route.ts"
+    import type { RouteContext } from 'next-ws/server';
+
+    export async function UPGRADE(
+      client: import('ws').WebSocket,
+      server: import('ws').WebSocketServer,
+      request: import('next/server').NextRequest,
+      context: RouteContext<'/[...path]/api/ws'>
+    ) {
+      const { path } = context.params; // string[]
+      console.log('Path segments:', path.join('/'));
+    }
+    ```
+  </Tab>
+
+  <Tab title="Optional Catch-All">
+    ```ts title="app/[[...path]]/api/ws/route.ts"
+    import type { RouteContext } from 'next-ws/server';
+
+    export async function UPGRADE(
+      client: import('ws').WebSocket,
+      server: import('ws').WebSocketServer,
+      request: import('next/server').NextRequest,
+      context: RouteContext<'/[[...path]]/api/ws'>
+    ) {
+      const { path } = context.params; // string[] | undefined
+      console.log('Path:', path?.join('/') ?? 'root');
+    }
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## SocketHandler
+
+<Warning>
+  `SocketHandler` is deprecated. Use `UpgradeHandler` instead for new projects.
+</Warning>
+
+The legacy handler type for WebSocket connections.
+
+```ts
+import type { SocketHandler } from 'next-ws/server';
+```
+
+### Type Definition
+
+```ts
+type SocketHandler = (
+  client: import('ws').WebSocket,
+  request: import('http').IncomingMessage,
+  server: import('ws').WebSocketServer,
+  context: { params: Record<string, string | string[]> },
+) => unknown;
+```
+
+### Migration to UpgradeHandler
+
+Here's how to migrate from `SocketHandler` to `UpgradeHandler`:
+
+<CodeGroup>
+```ts title="Before (Deprecated)"
+export async function SOCKET(
+  client: import('ws').WebSocket,
+  request: import('http').IncomingMessage,
+  server: import('ws').WebSocketServer,
+  context: { params: Record<string, string | string[]> },
+) {
+  // Old implementation
+  client.on('message', (data) => {
+    client.send('Echo: ' + data);
+  });
+}
+```
+
+```ts title="After (Recommended)"
+export async function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer,
+  request: import('next/server').NextRequest,
+  context: import('next-ws/server').RouteContext<string>,
+) {
+  // New implementation
+  client.on('message', (data) => {
+    client.send('Echo: ' + data);
+  });
+}
+```
+</CodeGroup>
+
+### Key Differences
+
+1. **Parameter order**: `server` and `request` are swapped
+2. **Request type**: `http.IncomingMessage` → `NextRequest`
+3. **Context type**: Generic object → Type-safe `RouteContext`
+4. **Export name**: `SOCKET` → `UPGRADE`

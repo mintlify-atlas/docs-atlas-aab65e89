@@ -1,0 +1,254 @@
+---
+title: Building a Chat Application
+description: Build a real-time chat room with Next WS using the chat-room example
+---
+
+This guide shows you how to build a real-time chat application where multiple users can communicate with each other. We'll use the actual chat-room example from the Next WS repository.
+
+## Overview
+
+The chat application demonstrates:
+- Broadcasting messages to multiple clients
+- Tracking connected users
+- Sending system notifications when users join/leave
+- Handling message events and client disconnections
+
+## Server Implementation
+
+Create your WebSocket route at `app/api/ws/route.ts`:
+
+<CodeGroup>
+
+```ts app/api/ws/route.ts
+import { headers } from 'next/headers';
+
+export function GET() {
+  const headers = new Headers();
+  headers.set('Connection', 'Upgrade');
+  headers.set('Upgrade', 'websocket');
+  return new Response('Upgrade Required', { status: 426, headers });
+}
+
+export async function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer,
+) {
+  // For testing purposes
+  await headers();
+
+  // Notify other clients that a new user joined
+  for (const other of server.clients) {
+    if (client === other || other.readyState !== other.OPEN) continue;
+    other.send(
+      JSON.stringify({
+        author: 'System',
+        content: 'A new user joined the chat',
+      }),
+    );
+  }
+
+  // Forward messages to all other clients
+  client.on('message', (message) => {
+    for (const other of server.clients)
+      if (client !== other && other.readyState === other.OPEN)
+        other.send(message);
+  });
+
+  // Send welcome message to the new client
+  client.send(
+    JSON.stringify({
+      author: 'System',
+      content: `Welcome to the chat! There ${server.clients.size - 1 === 1 ? 'is 1 other user' : `are ${server.clients.size - 1 || 'no'} other users`} online`,
+    }),
+  );
+
+  // Notify when user leaves
+  client.once('close', () => {
+    for (const other of server.clients) {
+      if (client === other || other.readyState !== other.OPEN) continue;
+      other.send(
+        JSON.stringify({
+          author: 'System',
+          content: 'A user left the chat',
+        }),
+      );
+    }
+  });
+}
+```
+
+</CodeGroup>
+
+### Key Implementation Details
+
+**Broadcasting to Other Clients**
+```ts
+for (const other of server.clients) {
+  if (client === other || other.readyState !== other.OPEN) continue;
+  other.send(message);
+}
+```
+This pattern:
+- Iterates through all connected clients via `server.clients`
+- Skips the current client to avoid echoing back
+- Checks `readyState` to ensure the connection is open before sending
+
+**User Count**
+```ts
+server.clients.size - 1
+```
+The total number of clients minus the current one gives you the count of other users.
+
+## Client Implementation
+
+Create a client page that connects to the WebSocket server:
+
+<CodeGroup>
+
+```tsx app/page.tsx
+'use client';
+
+import { MessageList, MessageSubmit, useMessaging } from '@/components/chat';
+
+export default function Page() {
+  const [messages, sendMessage] = useMessaging(
+    () => `ws://${window.location.host}/api/ws`,
+  );
+
+  return (
+    <div style={{ maxWidth: '50vh' }}>
+      <MessageList messages={messages} />
+      <MessageSubmit onMessage={sendMessage} />
+    </div>
+  );
+}
+```
+
+```ts hooks/useMessaging.ts
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { useWebSocket } from './useWebSocket';
+
+export interface Message {
+  author: string;
+  content: string;
+}
+
+export function useMessaging(url: () => string) {
+  const socket = useWebSocket(url);
+  const [messages, setMessages] = useState<Message[]>([]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    // Handle incoming messages
+    socket?.addEventListener(
+      'message',
+      async (event) => {
+        const payload =
+          typeof event.data === 'string' ? event.data : await event.data.text();
+        const message = JSON.parse(payload) as Message;
+        setMessages((p) => [...p, message]);
+      },
+      controller,
+    );
+
+    // Handle errors
+    socket?.addEventListener(
+      'error',
+      () => {
+        const content = 'An error occurred while connecting to the server';
+        setMessages((p) => [...p, { author: 'System', content }]);
+      },
+      controller,
+    );
+
+    // Handle unexpected disconnections
+    socket?.addEventListener(
+      'close',
+      (event) => {
+        if (event.wasClean) return;
+        const content = 'The connection to the server was closed unexpectedly';
+        setMessages((p) => [...p, { author: 'System', content }]);
+      },
+      controller,
+    );
+
+    return () => controller.abort();
+  }, [socket]);
+
+  const sendMessage = useCallback(
+    (message: Message) => {
+      if (!socket || socket.readyState !== socket.OPEN) return;
+      socket.send(JSON.stringify(message));
+      setMessages((p) => [...p, { ...message, author: 'You' }]);
+    },
+    [socket],
+  );
+
+  return [messages, sendMessage] as const;
+}
+```
+
+</CodeGroup>
+
+## Dynamic Chat Rooms
+
+You can create separate chat rooms using dynamic routes. Create `app/[code]/api/ws/route.ts`:
+
+```ts
+export async function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer,
+  _request: import('next/server').NextRequest,
+  context: import('next-ws/server').RouteContext<'/[code]/api/ws'>,
+) {
+  await headers();
+
+  const { code } = context.params;
+
+  // Notify others in this specific room
+  for (const other of server.clients) {
+    if (client === other || other.readyState !== other.OPEN) continue;
+    other.send(
+      JSON.stringify({
+        author: 'System',
+        content: `A new user joined the ${code} chat.`,
+      }),
+    );
+  }
+
+  client.on('message', (message) => {
+    for (const other of server.clients)
+      if (client !== other && other.readyState === other.OPEN)
+        other.send(message);
+  });
+
+  client.send(
+    JSON.stringify({
+      author: 'System',
+      content: `Welcome to the ${code} chat! There ${server.clients.size - 1 === 1 ? 'is 1 other user' : `are ${server.clients.size - 1 || 'no'} other users`} online`,
+    }),
+  );
+
+  client.once('close', () => {
+    for (const other of server.clients) {
+      if (client === other || other.readyState !== other.OPEN) continue;
+      other.send(
+        JSON.stringify({
+          author: 'System',
+          content: 'A user left the chat',
+        }),
+      );
+    }
+  });
+}
+```
+
+The `context.params` object contains the dynamic route parameters, allowing you to create isolated chat rooms.
+
+## Next Steps
+
+- Learn about [error handling](/guides/error-handling) in WebSocket connections
+- Explore [custom server](/guides/custom-server) setup for production

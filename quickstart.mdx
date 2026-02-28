@@ -1,80 +1,268 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: 'Quick Start'
+description: 'Create your first WebSocket route in Next.js with Next WS'
 ---
 
-## Get started in three steps
+# Quick Start
 
-Get your documentation site running locally and make your first customization.
+This guide will walk you through creating your first WebSocket server with Next WS. You'll build a simple echo server and then extend it to a basic chat application.
 
-### Step 1: Set up your local environment
+<Steps>
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
+<Step title="Install Next WS">
+
+First, install Next WS and its peer dependency:
+
+<CodeGroup>
+```bash npm
+npm install next-ws ws
+```
+
+```bash pnpm
+pnpm add next-ws ws
+```
+
+```bash yarn
+yarn add next-ws ws
+```
+</CodeGroup>
+
+Add the prepare script to your `package.json` to automatically patch Next.js:
+
+```json package.json
+{
+  "scripts": {
+    "prepare": "next-ws patch"
+  }
+}
+```
+
+Run the installation to apply the patch:
+
+```bash
+npm install
+```
+
+<Tip>
+  The `prepare` script runs automatically after `npm install`, ensuring your Next.js installation is always patched with WebSocket support.
+</Tip>
+
+</Step>
+
+<Step title="Create Your First WebSocket Route">
+
+Create a new API route file in your app directory. For example, `app/api/ws/route.ts`:
+
+```ts app/api/ws/route.ts
+export function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer
+) {
+  console.log('A client connected');
+
+  client.on('message', (message) => {
+    console.log('Received message:', message);
+    client.send(message);
+  });
+
+  client.once('close', () => {
+    console.log('A client disconnected');
+  });
+}
+```
+
+This creates a simple echo server that sends back any message it receives.
+
+**Understanding the Parameters:**
+- `client` - The WebSocket connection for this specific client
+- `server` - The WebSocketServer instance managing all connections
+- `request` - (optional) The Next.js request object
+- `context` - (optional) Route context with params and other metadata
+
+</Step>
+
+<Step title="Add a GET Handler (Optional)">
+
+Add a GET handler to provide a proper response when the route is accessed via HTTP:
+
+```ts app/api/ws/route.ts
+export function GET() {
+  const headers = new Headers();
+  headers.set('Connection', 'Upgrade');
+  headers.set('Upgrade', 'websocket');
+  return new Response('Upgrade Required', { status: 426, headers });
+}
+
+export function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer
+) {
+  // ... your UPGRADE handler
+}
+```
+
+</Step>
+
+<Step title="Create the Client">
+
+Create a page component to connect to your WebSocket server. For example, `app/page.tsx`:
+
+```tsx app/page.tsx
+'use client';
+
+import { useEffect, useState } from 'react';
+
+export default function Page() {
+  const [socket, setSocket] = useState<WebSocket | null>(null);
+  const [message, setMessage] = useState('');
+  const [received, setReceived] = useState<string[]>([]);
+
+  useEffect(() => {
+    const ws = new WebSocket(`ws://${window.location.host}/api/ws`);
     
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    ws.addEventListener('message', (event) => {
+      setReceived((prev) => [...prev, event.data]);
+    });
 
-### Step 2: Deploy your changes
+    setSocket(ws);
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    return () => ws.close();
+  }, []);
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+  const sendMessage = () => {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(message);
+      setMessage('');
+    }
+  };
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+  return (
+    <div>
+      <h1>Echo Server</h1>
+      <input 
+        value={message} 
+        onChange={(e) => setMessage(e.target.value)}
+        placeholder="Type a message..."
+      />
+      <button onClick={sendMessage}>Send</button>
+      <div>
+        {received.map((msg, i) => (
+          <p key={i}>Echo: {msg}</p>
+        ))}
+      </div>
+    </div>
+  );
+}
+```
 
-### Step 3: Go live
+</Step>
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+<Step title="Test Your WebSocket Server">
 
-## Next steps
+Start your development server:
 
-Now that you have your docs running, explore these key features:
+```bash
+npm run dev
+```
+
+Open your browser to `http://localhost:3000` and try sending messages. You should see them echoed back immediately!
+
+</Step>
+
+</Steps>
+
+## Build a Chat Room
+
+Now let's extend the echo server into a simple chat room where messages are broadcast to all connected clients:
+
+```ts app/api/ws/route.ts
+import { headers } from 'next/headers';
+
+export function GET() {
+  const headers = new Headers();
+  headers.set('Connection', 'Upgrade');
+  headers.set('Upgrade', 'websocket');
+  return new Response('Upgrade Required', { status: 426, headers });
+}
+
+export async function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer,
+) {
+  // Notify all other clients that someone joined
+  for (const other of server.clients) {
+    if (client === other || other.readyState !== other.OPEN) continue;
+    other.send(
+      JSON.stringify({
+        author: 'System',
+        content: 'A new user joined the chat',
+      }),
+    );
+  }
+
+  // Broadcast messages to all other clients
+  client.on('message', (message) => {
+    for (const other of server.clients)
+      if (client !== other && other.readyState === other.OPEN)
+        other.send(message);
+  });
+
+  // Send welcome message to the new client
+  client.send(
+    JSON.stringify({
+      author: 'System',
+      content: `Welcome to the chat! There ${server.clients.size - 1 === 1 ? 'is 1 other user' : `are ${server.clients.size - 1 || 'no'} other users`} online`,
+    }),
+  );
+
+  // Notify when someone leaves
+  client.once('close', () => {
+    for (const other of server.clients) {
+      if (client === other || other.readyState !== other.OPEN) continue;
+      other.send(
+        JSON.stringify({
+          author: 'System',
+          content: 'A user left the chat',
+        }),
+      );
+    }
+  });
+}
+```
+
+<Warning>
+  Remember that Next WS requires a server-based environment. It will **not work on serverless platforms** like Vercel.
+</Warning>
+
+## Next Steps
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card
+    title="Basic WebSocket Guide"
+    icon="plug"
+    href="/guides/basic-websocket"
+  >
+    Learn more about WebSocket fundamentals
+  </Card>
+  <Card
+    title="Chat Application"
+    icon="comments"
+    href="/guides/chat-application"
+  >
+    Build a complete chat application
+  </Card>
+  <Card
+    title="Server Setup"
+    icon="server"
+    href="/concepts/server-setup"
+  >
+    Understand how the UPGRADE function works
+  </Card>
+  <Card
+    title="Error Handling"
+    icon="triangle-exclamation"
+    href="/guides/error-handling"
+  >
+    Handle errors and edge cases properly
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

@@ -1,0 +1,95 @@
+---
+title: Troubleshooting
+description: Common issues and solutions when using Next WS
+---
+
+This guide covers common issues you may encounter when using Next WS and their solutions.
+
+## Common Issues
+
+<Accordion title="Serverless platforms are not supported">
+  Next WS is designed for use in server-based environments only. It is **not suitable for serverless platforms** like Vercel, where WebSocket servers are not supported.
+
+  **Solution**: Deploy your Next.js application to a server-based environment that supports WebSocket connections, such as:
+  - Self-hosted servers (VPS, dedicated servers)
+  - Docker containers
+  - Kubernetes clusters
+  - Platform-as-a-Service providers that support WebSockets (Railway, Render, etc.)
+</Accordion>
+
+<Accordion title="Pages directory is not supported">
+  Next WS is built specifically for the Next.js **app directory** and does not support the older pages directory.
+
+  **Solution**: Migrate your application to the Next.js app directory, or use a different WebSocket solution if you must use the pages directory.
+</Accordion>
+
+<Accordion title="Patching fails after Next.js update">
+  When you update Next.js to a new version, the patch may not be compatible with the new version.
+
+  **Solution**: 
+  1. Check if a new version of Next WS is available that supports your Next.js version
+  2. Run `npm install` (or your package manager equivalent) to re-run the prepare script
+  3. If the issue persists, check the [changelog](/advanced/changelog) for compatibility information
+</Accordion>
+
+<Accordion title="WebSocket connection fails to upgrade">
+  If your WebSocket connection is not upgrading properly, there may be an issue with your route handler.
+
+  **Solution**:
+  1. Ensure you're exporting an `UPGRADE` function (not `SOCKET`, which is deprecated)
+  2. Verify the function signature matches the expected format:
+     ```ts
+     export function UPGRADE(
+       client: import('ws').WebSocket,
+       server: import('ws').WebSocketServer,
+       request: import('next/server').NextRequest,
+       context: import('next-ws/server').RouteContext<'/api/ws'>,
+     ) {
+       // your code
+     }
+     ```
+  3. Check your Next.js development server or production server logs for errors
+</Accordion>
+
+<Accordion title="Prepare script not running automatically">
+  The `next-ws patch` command needs to run after every `npm install` to ensure Next.js is properly patched.
+
+  **Solution**: Add the prepare script to your `package.json`:
+  ```json
+  {
+    "scripts": {
+      "prepare": "next-ws patch"
+    }
+  }
+  ```
+  
+  Then run `npm install` to trigger the patch.
+</Accordion>
+
+<Accordion title="Module not found errors after patching">
+  If you encounter module resolution errors after patching, the patch may not have been applied correctly.
+
+  **Solution**:
+  1. Delete your `node_modules` folder and lock file
+  2. Run `npm install` (or your package manager equivalent) to reinstall dependencies
+  3. Verify the prepare script runs successfully
+  4. Restart your Next.js development server
+</Accordion>
+
+<Accordion title="TypeScript errors with WebSocket types">
+  You may encounter TypeScript errors related to WebSocket types if the `ws` package types are not installed.
+
+  **Solution**: Install the TypeScript definitions for the `ws` package:
+  ```bash
+  npm install --save-dev @types/ws
+  ```
+</Accordion>
+
+## Getting Help
+
+If you encounter an issue not covered here:
+
+1. Check the [GitHub repository](https://github.com/apteryxxyz/next-ws) for existing issues
+2. Review the [changelog](/advanced/changelog) for recent changes that might affect your use case
+3. Join the [Discord community](https://discord.gg/B2rEQ9g2vf) for support
+4. Create a new issue on GitHub with a minimal reproduction

@@ -1,0 +1,226 @@
+---
+title: Server Setup
+description: Configure WebSocket support on the server side with the UPGRADE handler
+---
+
+## Automatic Setup
+
+In most cases, Next WS sets up automatically when your Next.js server starts. The `setupWebSocketServer` function is called automatically in the `NextNodeServer` constructor.
+
+### What Happens During Setup
+
+When `setupWebSocketServer` is called:
+
+1. The HTTP server instance is retrieved from Next.js
+2. A WebSocket server is created in `noServer` mode
+3. An `AsyncLocalStorage` is initialized for request context
+4. An `'upgrade'` event listener is attached to the HTTP server
+
+```ts
+export function setupWebSocketServer(nextServer: NextNodeServer) {
+  const httpServer = useHttpServer(() => nextServer.serverOptions?.httpServer);
+  const wsServer = useWebSocketServer(() => new WebSocketServer({ noServer: true }));
+  const requestStorage = useRequestStorage(() => new AsyncLocalStorage());
+  
+  httpServer.on('upgrade', async (message, socket, head) => {
+    // Handle WebSocket upgrade requests
+  });
+}
+```
+
+## Custom Server Setup
+
+If you're using a custom Next.js server, you need to provide your own HTTP server and WebSocket server instances:
+
+```ts
+import { Server } from 'node:http';
+import next from 'next';
+import { setHttpServer, setWebSocketServer } from 'next-ws/server';
+import { WebSocketServer } from 'ws';
+
+const httpServer = new Server();
+setHttpServer(httpServer);
+
+const webSocketServer = new WebSocketServer({ noServer: true });
+setWebSocketServer(webSocketServer);
+
+const app = next({ dev, hostname, port, customServer: true });
+const handle = app.getRequestHandler();
+
+app.prepare().then(() => {
+  httpServer
+    .on('request', async (req, res) => {
+      const parsedUrl = parse(req.url, true);
+      await handle(req, res, parsedUrl);
+    })
+    .listen(port);
+});
+```
+
+<Warning>
+You must call `setHttpServer` and `setWebSocketServer` **before** calling `app.prepare()`.
+</Warning>
+
+## The UPGRADE Handler
+
+To handle WebSocket connections in a route, export an `UPGRADE` function from your route file:
+
+```ts
+export async function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer,
+  request: import('next/server').NextRequest,
+) {
+  client.on('message', (message) => {
+    console.log('Received:', message);
+    client.send('Echo: ' + message);
+  });
+  
+  client.on('close', () => {
+    console.log('Client disconnected');
+  });
+}
+```
+
+### Handler Parameters
+
+The `UPGRADE` handler receives four parameters:
+
+<ParamField path="client" type="WebSocket" required>
+  The WebSocket client instance for this connection. Use this to send messages and listen to events.
+</ParamField>
+
+<ParamField path="server" type="WebSocketServer" required>
+  The WebSocket server instance. Useful for broadcasting to all connected clients via `server.clients`.
+</ParamField>
+
+<ParamField path="request" type="NextRequest">
+  The Next.js request object for the upgrade request. Contains headers, cookies, and URL information.
+</ParamField>
+
+<ParamField path="context" type="RouteContext">
+  Contains route parameters for dynamic routes. For example, `context.params` for a route at `[id]/api/ws/route.ts`.
+</ParamField>
+
+## Broadcasting Example
+
+Here's a complete example of a chat room that broadcasts messages to all connected clients:
+
+```ts app/(simple)/api/ws/route.ts
+import { headers } from 'next/headers';
+
+export function GET() {
+  const headers = new Headers();
+  headers.set('Connection', 'Upgrade');
+  headers.set('Upgrade', 'websocket');
+  return new Response('Upgrade Required', { status: 426, headers });
+}
+
+export async function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer,
+) {
+  // Access Next.js headers (demonstrates context support)
+  await headers();
+
+  // Notify other clients
+  for (const other of server.clients) {
+    if (client === other || other.readyState !== other.OPEN) continue;
+    other.send(
+      JSON.stringify({
+        author: 'System',
+        content: 'A new user joined the chat',
+      }),
+    );
+  }
+
+  // Handle incoming messages
+  client.on('message', (message) => {
+    for (const other of server.clients)
+      if (client !== other && other.readyState === other.OPEN)
+        other.send(message);
+  });
+
+  // Send welcome message
+  client.send(
+    JSON.stringify({
+      author: 'System',
+      content: `Welcome to the chat! There ${server.clients.size - 1 === 1 ? 'is 1 other user' : `are ${server.clients.size - 1 || 'no'} other users`} online`,
+    }),
+  );
+
+  // Handle disconnect
+  client.once('close', () => {
+    for (const other of server.clients) {
+      if (client === other || other.readyState !== other.OPEN) continue;
+      other.send(
+        JSON.stringify({
+          author: 'System',
+          content: 'A user left the chat',
+        }),
+      );
+    }
+  });
+}
+```
+
+## Dynamic Routes
+
+For dynamic routes, access route parameters via the `context` parameter:
+
+```ts app/[code]/api/ws/route.ts
+export async function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer,
+  request: import('next/server').NextRequest,
+  context: import('next-ws/server').RouteContext<'/[code]/api/ws'>,
+) {
+  const { code } = context.params;
+  
+  client.send(
+    JSON.stringify({
+      author: 'System',
+      content: `Welcome to the ${code} chat!`,
+    }),
+  );
+}
+```
+
+## Next.js Context Support
+
+You can use Next.js functions like `headers()` and `cookies()` within your `UPGRADE` handler:
+
+```ts
+import { headers, cookies } from 'next/headers';
+
+export async function UPGRADE(
+  client: import('ws').WebSocket,
+) {
+  const headersList = await headers();
+  const cookieStore = await cookies();
+  
+  const token = cookieStore.get('auth-token');
+  const userAgent = headersList.get('user-agent');
+  
+  // Use for authentication, etc.
+}
+```
+
+<Note>
+These functions work because Next WS stores the request context in `AsyncLocalStorage` and patches the Next.js headers/cookies functions to read from this storage.
+</Note>
+
+## GET Handler
+
+It's recommended to also export a `GET` handler that returns a 426 Upgrade Required response:
+
+```ts
+export function GET() {
+  const headers = new Headers();
+  headers.set('Connection', 'Upgrade');
+  headers.set('Upgrade', 'websocket');
+  return new Response('Upgrade Required', { status: 426, headers });
+}
+```
+
+This provides a proper response when the route is accessed via HTTP instead of WebSocket.

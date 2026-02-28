@@ -1,0 +1,174 @@
+---
+title: Server API
+description: Server-side exports for WebSocket support in Next.js
+---
+
+## setupWebSocketServer
+
+Attaches the WebSocket server to the HTTP server and enables WebSocket support for your Next.js application.
+
+```ts
+import { setupWebSocketServer } from 'next-ws/server';
+```
+
+<ParamField path="nextServer" type="NextNodeServer" required>
+  The Next.js Node server instance
+</ParamField>
+
+### Usage
+
+```ts
+import { createServer } from 'node:http';
+import next from 'next';
+import { setupWebSocketServer } from 'next-ws/server';
+
+const app = next({ dev: true });
+const handle = app.getRequestHandler();
+
+app.prepare().then(() => {
+  const server = createServer(async (req, res) => {
+    await handle(req, res);
+  });
+
+  setupWebSocketServer(app.getServer());
+
+  server.listen(3000);
+});
+```
+
+<Note>
+  This function automatically detects the HTTP server from the Next.js instance and creates a WebSocket server with `noServer: true` mode.
+</Note>
+
+---
+
+## getHttpServer
+
+Retrieves the existing HTTP server instance if it has been set.
+
+```ts
+import { getHttpServer } from 'next-ws/server';
+```
+
+<ResponseField name="return" type="http.Server | undefined">
+  The HTTP server instance if it exists, otherwise `undefined`
+</ResponseField>
+
+### Usage
+
+```ts
+import { getHttpServer } from 'next-ws/server';
+
+const httpServer = getHttpServer();
+if (httpServer) {
+  console.log('HTTP server is available');
+}
+```
+
+---
+
+## setHttpServer
+
+Manually sets the HTTP server instance. Useful when using a custom server.
+
+```ts
+import { setHttpServer } from 'next-ws/server';
+```
+
+<ParamField path="value" type="http.Server" required>
+  The HTTP server instance to set
+</ParamField>
+
+### Usage
+
+```ts
+import { Server } from 'node:http';
+import { setHttpServer } from 'next-ws/server';
+
+const httpServer = new Server();
+setHttpServer(httpServer);
+```
+
+<Warning>
+  Use this function before calling `setupWebSocketServer()` when using a custom server setup.
+</Warning>
+
+---
+
+## getWebSocketServer
+
+Retrieves the existing WebSocket server instance if it has been set.
+
+```ts
+import { getWebSocketServer } from 'next-ws/server';
+```
+
+<ResponseField name="return" type="ws.WebSocketServer | undefined">
+  The WebSocket server instance if it exists, otherwise `undefined`
+</ResponseField>
+
+### Usage
+
+```ts
+import { getWebSocketServer } from 'next-ws/server';
+
+const wsServer = getWebSocketServer();
+if (wsServer) {
+  console.log(`Connected clients: ${wsServer.clients.size}`);
+}
+```
+
+---
+
+## setWebSocketServer
+
+Manually sets the WebSocket server instance. Useful when using a custom server.
+
+```ts
+import { setWebSocketServer } from 'next-ws/server';
+```
+
+<ParamField path="value" type="ws.WebSocketServer" required>
+  The WebSocket server instance to set
+</ParamField>
+
+### Usage
+
+```ts
+import { WebSocketServer } from 'ws';
+import { setWebSocketServer } from 'next-ws/server';
+
+const wsServer = new WebSocketServer({ noServer: true });
+setWebSocketServer(wsServer);
+```
+
+### Example: Custom Server
+
+Here's a complete example using both `setHttpServer` and `setWebSocketServer`:
+
+```ts
+import { Server } from 'node:http';
+import { parse } from 'node:url';
+import next from 'next';
+import { setHttpServer, setWebSocketServer } from 'next-ws/server';
+import { WebSocketServer } from 'ws';
+
+const httpServer = new Server();
+setHttpServer(httpServer);
+
+const webSocketServer = new WebSocketServer({ noServer: true });
+setWebSocketServer(webSocketServer);
+
+const app = next({ dev: true, customServer: true });
+const handle = app.getRequestHandler();
+
+app.prepare().then(() => {
+  httpServer
+    .on('request', async (req, res) => {
+      if (!req.url) return;
+      const parsedUrl = parse(req.url, true);
+      await handle(req, res, parsedUrl);
+    })
+    .listen(3000);
+});
+```

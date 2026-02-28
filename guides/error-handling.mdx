@@ -1,0 +1,285 @@
+---
+title: Error Handling
+description: Best practices for handling errors in Next WS applications
+---
+
+Proper error handling is crucial for building reliable WebSocket applications. This guide covers best practices for handling errors on both the server and client sides.
+
+## Server-Side Error Handling
+
+### Try-Catch in UPGRADE Handler
+
+Next WS automatically wraps your `UPGRADE` handler in a try-catch block. When an error occurs, it:
+- Logs the error with the route pathname
+- Attempts to close the client connection with code 1011 (Internal Server Error)
+- Prevents the error from crashing the server
+
+From `src/server/setup.ts:76-99`:
+```ts
+try {
+  const context = { params: route.params };
+  if (handleUpgrade) {
+    await requestStorage.run(
+      createRequestStore(request),
+      () => handleUpgrade(client, wsServer, request, context),
+    );
+  }
+} catch (cause) {
+  logger.error(
+    `[next-ws] error in socket handler for '${pathname}'`,
+    cause,
+  );
+  try {
+    client.close(1011, 'Internal Server Error');
+  } catch {}
+}
+```
+
+This means you can throw errors in your handler without crashing the server:
+
+```ts
+export function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer,
+) {
+  // This error will be caught and logged
+  if (someCondition) {
+    throw new Error('Invalid connection');
+  }
+
+  client.on('message', (message) => {
+    // Handle message
+  });
+}
+```
+
+### Checking Client State
+
+Always check the client's `readyState` before sending messages:
+
+```ts
+export function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer,
+) {
+  client.on('message', (message) => {
+    for (const other of server.clients) {
+      // Skip if it's the same client or not open
+      if (client === other || other.readyState !== other.OPEN) continue;
+      other.send(message);
+    }
+  });
+}
+```
+
+The `readyState` property can be:
+- `WebSocket.CONNECTING` (0): Connection is being established
+- `WebSocket.OPEN` (1): Connection is open and ready
+- `WebSocket.CLOSING` (2): Connection is closing
+- `WebSocket.CLOSED` (3): Connection is closed
+
+### Handling Message Parsing Errors
+
+Wrap JSON parsing in try-catch blocks:
+
+```ts
+export function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer,
+) {
+  client.on('message', (message) => {
+    try {
+      const data = JSON.parse(message.toString());
+      // Process data
+    } catch (error) {
+      console.error('Failed to parse message:', error);
+      client.send(JSON.stringify({
+        error: 'Invalid message format',
+      }));
+    }
+  });
+}
+```
+
+## Client-Side Error Handling
+
+### Connection Errors
+
+Handle WebSocket connection errors using the `error` event:
+
+```ts
+socket?.addEventListener(
+  'error',
+  () => {
+    const content = 'An error occurred while connecting to the server';
+    setMessages((p) => [...p, { author: 'System', content }]);
+  },
+  controller,
+);
+```
+
+### Unexpected Disconnections
+
+Detect unexpected disconnections by checking the `wasClean` property:
+
+```ts
+socket?.addEventListener(
+  'close',
+  (event) => {
+    if (event.wasClean) return;
+    const content = 'The connection to the server was closed unexpectedly';
+    setMessages((p) => [...p, { author: 'System', content }]);
+  },
+  controller,
+);
+```
+
+The `wasClean` property is `true` when:
+- The connection closed normally with a close frame
+- The client or server explicitly called `close()`
+
+It's `false` when:
+- Network error occurred
+- Server crashed
+- Connection timed out
+
+### Checking Ready State Before Sending
+
+Always verify the connection is open before sending:
+
+```ts
+const sendMessage = useCallback(
+  (message: Message) => {
+    if (!socket || socket.readyState !== socket.OPEN) return;
+    socket.send(JSON.stringify(message));
+    setMessages((p) => [...p, { ...message, author: 'You' }]);
+  },
+  [socket],
+);
+```
+
+### Automatic Reconnection
+
+Implement automatic reconnection with exponential backoff:
+
+```ts
+'use client';
+
+import { useEffect, useState } from 'react';
+
+export function useWebSocket(url: string) {
+  const [socket, setSocket] = useState<WebSocket | null>(null);
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
+
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let reconnectTimeout: NodeJS.Timeout;
+
+    const connect = () => {
+      ws = new WebSocket(url);
+
+      ws.addEventListener('open', () => {
+        console.log('Connected');
+        setReconnectAttempt(0);
+      });
+
+      ws.addEventListener('close', (event) => {
+        if (!event.wasClean) {
+          // Exponential backoff: 1s, 2s, 4s, 8s, max 30s
+          const delay = Math.min(1000 * Math.pow(2, reconnectAttempt), 30000);
+          console.log(`Reconnecting in ${delay}ms...`);
+          
+          reconnectTimeout = setTimeout(() => {
+            setReconnectAttempt((prev) => prev + 1);
+            connect();
+          }, delay);
+        }
+      });
+
+      setSocket(ws);
+    };
+
+    connect();
+
+    return () => {
+      clearTimeout(reconnectTimeout);
+      ws?.close();
+    };
+  }, [url, reconnectAttempt]);
+
+  return socket;
+}
+```
+
+## Error Codes
+
+### Standard WebSocket Close Codes
+
+- **1000**: Normal closure
+- **1001**: Going away (e.g., server shutdown)
+- **1002**: Protocol error
+- **1003**: Unsupported data
+- **1006**: Abnormal closure (no close frame received)
+- **1007**: Invalid frame payload data
+- **1008**: Policy violation
+- **1009**: Message too big
+- **1011**: Internal server error (used by Next WS)
+
+### Using Close Codes
+
+```ts
+// Server-side
+export function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer,
+) {
+  client.on('message', (message) => {
+    const data = JSON.parse(message.toString());
+    
+    if (!data.token) {
+      // Close with authentication error
+      client.close(1008, 'Authentication required');
+      return;
+    }
+
+    // Process authenticated message
+  });
+}
+
+// Client-side
+socket.addEventListener('close', (event) => {
+  console.log(`Closed with code ${event.code}: ${event.reason}`);
+  
+  if (event.code === 1008) {
+    // Handle authentication error
+    redirectToLogin();
+  }
+});
+```
+
+## Best Practices
+
+<CardGroup cols={2}>
+
+<Card title="Always Check Ready State" icon="check">
+Verify `readyState === WebSocket.OPEN` before sending messages to avoid errors.
+</Card>
+
+<Card title="Handle Parsing Errors" icon="shield">
+Wrap JSON.parse() in try-catch blocks to prevent crashes from malformed data.
+</Card>
+
+<Card title="Use Close Codes" icon="code">
+Provide meaningful close codes and reasons to help debug connection issues.
+</Card>
+
+<Card title="Implement Reconnection" icon="rotate">
+Use exponential backoff for automatic reconnection on unexpected disconnects.
+</Card>
+
+</CardGroup>
+
+## Next Steps
+
+- Build a [chat application](/guides/chat-application) with proper error handling
+- Learn about [custom server](/guides/custom-server) setup for production

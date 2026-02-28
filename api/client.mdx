@@ -1,0 +1,175 @@
+---
+title: Client API
+description: Client-side React components and hooks for WebSocket connections
+---
+
+<Warning>
+  The client-side exports (`WebSocketProvider`, `useWebSocket`, `WebSocketContext`) are deprecated. It's recommended to implement your own WebSocket client logic instead.
+</Warning>
+
+## WebSocketProvider
+
+A React context provider that creates and manages a WebSocket connection for its children.
+
+```tsx
+import { WebSocketProvider } from 'next-ws/client';
+```
+
+<ParamField path="url" type="string" required>
+  The URL for the WebSocket to connect to
+</ParamField>
+
+<ParamField path="protocols" type="string | string[]">
+  The subprotocols to use for the WebSocket connection
+</ParamField>
+
+<ParamField path="binaryType" type="BinaryType">
+  The binary type to use (`'blob'` or `'arraybuffer'`)
+</ParamField>
+
+<ParamField path="children" type="React.ReactNode" required>
+  Child components that will have access to the WebSocket context
+</ParamField>
+
+### Usage
+
+```tsx
+import { WebSocketProvider } from 'next-ws/client';
+
+export default function App() {
+  return (
+    <WebSocketProvider url="ws://localhost:3000/api/ws">
+      <YourComponent />
+    </WebSocketProvider>
+  );
+}
+```
+
+<Note>
+  The WebSocket connection is automatically established when the component mounts and closed when it unmounts.
+</Note>
+
+---
+
+## useWebSocket
+
+A React hook that provides access to the WebSocket client from within a `WebSocketProvider`.
+
+```tsx
+import { useWebSocket } from 'next-ws/client';
+```
+
+<ResponseField name="return" type="WebSocket | null">
+  The WebSocket client when connected, `null` when disconnected
+</ResponseField>
+
+### Usage
+
+```tsx
+import { useWebSocket } from 'next-ws/client';
+
+function ChatComponent() {
+  const ws = useWebSocket();
+
+  const sendMessage = (message: string) => {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ content: message }));
+    }
+  };
+
+  return (
+    <button onClick={() => sendMessage('Hello!')}>Send Message</button>
+  );
+}
+```
+
+<Warning>
+  This hook must be used within a `WebSocketProvider`, otherwise it will throw an error.
+</Warning>
+
+---
+
+## WebSocketContext
+
+The underlying React context that stores the WebSocket client instance.
+
+```tsx
+import { WebSocketContext } from 'next-ws/client';
+```
+
+### Usage
+
+You can use this context directly with `useContext` or the context consumer pattern:
+
+```tsx
+import { useContext } from 'react';
+import { WebSocketContext } from 'next-ws/client';
+
+function MyComponent() {
+  const ws = useContext(WebSocketContext);
+  // ...
+}
+```
+
+---
+
+## WebSocketConsumer
+
+A context consumer component for accessing the WebSocket instance using the render prop pattern.
+
+```tsx
+import { WebSocketConsumer } from 'next-ws/client';
+```
+
+### Usage
+
+```tsx
+import { WebSocketConsumer } from 'next-ws/client';
+
+function MyComponent() {
+  return (
+    <WebSocketConsumer>
+      {(ws) => (
+        <div>
+          {ws ? 'Connected' : 'Disconnected'}
+        </div>
+      )}
+    </WebSocketConsumer>
+  );
+}
+```
+
+---
+
+## Recommended Alternative
+
+Instead of using the deprecated client components, consider implementing your own WebSocket client:
+
+```tsx
+import { useEffect, useState } from 'react';
+
+export function useWebSocket(url: string) {
+  const [ws, setWs] = useState<WebSocket | null>(null);
+  const [isConnected, setIsConnected] = useState(false);
+
+  useEffect(() => {
+    const socket = new WebSocket(url);
+
+    socket.addEventListener('open', () => {
+      setIsConnected(true);
+      setWs(socket);
+    });
+
+    socket.addEventListener('close', () => {
+      setIsConnected(false);
+      setWs(null);
+    });
+
+    return () => {
+      socket.close();
+    };
+  }, [url]);
+
+  return { ws, isConnected };
+}
+```

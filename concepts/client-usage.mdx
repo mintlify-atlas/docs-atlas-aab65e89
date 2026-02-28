@@ -1,0 +1,318 @@
+---
+title: Client Usage
+description: Connect to WebSocket endpoints from your Next.js client components
+---
+
+## Basic WebSocket Connection
+
+To connect to a WebSocket endpoint from the client, use the standard browser `WebSocket` API:
+
+```tsx
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+
+export default function Page() {
+  const ws = useRef<WebSocket | null>(null);
+  const [messages, setMessages] = useState<string[]>([]);
+
+  useEffect(() => {
+    const socket = new WebSocket(`ws://${window.location.host}/api/ws`);
+    ws.current = socket;
+
+    socket.addEventListener('message', (event) => {
+      setMessages((prev) => [...prev, event.data]);
+    });
+
+    return () => {
+      socket.close();
+    };
+  }, []);
+
+  const sendMessage = (message: string) => {
+    ws.current?.send(message);
+  };
+
+  return (
+    <div>
+      {messages.map((msg, i) => <div key={i}>{msg}</div>)}
+      <button onClick={() => sendMessage('Hello!')}>Send</button>
+    </div>
+  );
+}
+```
+
+## Custom Hook
+
+You can create a reusable hook for WebSocket connections:
+
+```ts
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+
+export function useWebSocket(url: () => string) {
+  const ref = useRef<WebSocket>(null);
+  const target = useRef(url);
+  const [, update] = useState(0);
+
+  useEffect(() => {
+    if (ref.current) return;
+    const socket = new WebSocket(target.current());
+    Reflect.set(ref, 'current', socket);
+    update((p) => p + 1);
+  }, []);
+
+  return ref.current;
+}
+```
+
+Usage:
+
+```tsx
+'use client';
+
+import { useWebSocket } from '@/lib/websocket';
+
+export default function Page() {
+  const ws = useWebSocket(
+    () => `ws://${window.location.host}/api/ws`
+  );
+
+  // Use ws to send messages, add event listeners, etc.
+}
+```
+
+## Chat Room Example
+
+Here's a complete example of a chat room client:
+
+```tsx
+'use client';
+
+import { MessageList, MessageSubmit, useMessaging } from 'shared/chat-room';
+
+export default function Page() {
+  const [messages, sendMessage] = useMessaging(
+    () => `ws://${window.location.host}/api/ws`,
+  );
+
+  return (
+    <div style={{ maxWidth: '50vh' }}>
+      <MessageList messages={messages} />
+      <MessageSubmit onMessage={sendMessage} />
+    </div>
+  );
+}
+```
+
+## WebSocket URLs
+
+### Development
+
+In development, use `ws://` protocol:
+
+```ts
+const socket = new WebSocket(
+  `ws://${window.location.host}/api/ws`
+);
+```
+
+### Production
+
+In production with HTTPS, use `wss://` protocol:
+
+```ts
+const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+const socket = new WebSocket(
+  `${protocol}//${window.location.host}/api/ws`
+);
+```
+
+### Dynamic Routes
+
+For dynamic routes, construct the URL with parameters:
+
+```ts
+const code = 'room-123';
+const socket = new WebSocket(
+  `ws://${window.location.host}/${code}/api/ws`
+);
+```
+
+## Connection States
+
+The WebSocket API provides several ready states:
+
+```ts
+const socket = new WebSocket(url);
+
+// CONNECTING (0): Connection is being established
+console.log(socket.readyState === WebSocket.CONNECTING);
+
+// OPEN (1): Connection is open and ready to communicate
+console.log(socket.readyState === WebSocket.OPEN);
+
+// CLOSING (2): Connection is closing
+console.log(socket.readyState === WebSocket.CLOSING);
+
+// CLOSED (3): Connection is closed
+console.log(socket.readyState === WebSocket.CLOSED);
+```
+
+## Event Handlers
+
+WebSocket provides several events you can listen to:
+
+```ts
+const socket = new WebSocket(url);
+
+// Connection opened
+socket.addEventListener('open', (event) => {
+  console.log('Connected to WebSocket');
+  socket.send('Hello Server!');
+});
+
+// Message received
+socket.addEventListener('message', (event) => {
+  console.log('Message from server:', event.data);
+});
+
+// Connection closed
+socket.addEventListener('close', (event) => {
+  console.log('Disconnected:', event.code, event.reason);
+});
+
+// Error occurred
+socket.addEventListener('error', (event) => {
+  console.error('WebSocket error:', event);
+});
+```
+
+## Sending Messages
+
+### Text Messages
+
+```ts
+socket.send('Hello!');
+socket.send(JSON.stringify({ type: 'chat', message: 'Hello!' }));
+```
+
+### Binary Data
+
+```ts
+// ArrayBuffer
+const buffer = new ArrayBuffer(8);
+socket.send(buffer);
+
+// Blob
+const blob = new Blob(['Hello'], { type: 'text/plain' });
+socket.send(blob);
+```
+
+## Reconnection Logic
+
+Implement automatic reconnection for better reliability:
+
+```tsx
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+
+export function useWebSocket(url: string) {
+  const [isConnected, setIsConnected] = useState(false);
+  const socketRef = useRef<WebSocket | null>(null);
+  const reconnectTimeoutRef = useRef<NodeJS.Timeout>();
+
+  const connect = () => {
+    const socket = new WebSocket(url);
+    socketRef.current = socket;
+
+    socket.addEventListener('open', () => {
+      setIsConnected(true);
+      console.log('WebSocket connected');
+    });
+
+    socket.addEventListener('close', () => {
+      setIsConnected(false);
+      console.log('WebSocket disconnected, reconnecting...');
+      
+      // Reconnect after 3 seconds
+      reconnectTimeoutRef.current = setTimeout(() => {
+        connect();
+      }, 3000);
+    });
+
+    socket.addEventListener('error', (error) => {
+      console.error('WebSocket error:', error);
+    });
+  };
+
+  useEffect(() => {
+    connect();
+
+    return () => {
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+      }
+      socketRef.current?.close();
+    };
+  }, [url]);
+
+  return { socket: socketRef.current, isConnected };
+}
+```
+
+## Type Safety
+
+Define message types for better type safety:
+
+```ts
+type ChatMessage = {
+  author: string;
+  content: string;
+  timestamp?: number;
+};
+
+type SystemMessage = {
+  type: 'system';
+  content: string;
+};
+
+type Message = ChatMessage | SystemMessage;
+
+// In your component
+socket.addEventListener('message', (event) => {
+  const message: Message = JSON.parse(event.data);
+  
+  if ('type' in message && message.type === 'system') {
+    console.log('System message:', message.content);
+  } else {
+    console.log(`${message.author}: ${message.content}`);
+  }
+});
+```
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Always clean up" icon="broom">
+    Close WebSocket connections in cleanup functions to prevent memory leaks.
+  </Card>
+  
+  <Card title="Handle errors" icon="triangle-exclamation">
+    Always add error event listeners to handle connection failures gracefully.
+  </Card>
+  
+  <Card title="Check ready state" icon="circle-check">
+    Check `socket.readyState` before sending messages to avoid errors.
+  </Card>
+  
+  <Card title="Implement reconnection" icon="arrows-rotate">
+    Add automatic reconnection logic for production applications.
+  </Card>
+</CardGroup>
+
+<Warning>
+Remember to add the `'use client'` directive at the top of any file that uses the WebSocket API, as it's only available in the browser.
+</Warning>

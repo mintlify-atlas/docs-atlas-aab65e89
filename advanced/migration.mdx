@@ -1,0 +1,149 @@
+---
+title: Migration Guide
+description: Guide for migrating between different versions of Next WS
+---
+
+This guide helps you migrate between major versions of Next WS and understand breaking changes.
+
+## Migrating to v2.1+
+
+Version 2.1.0 introduced several important changes to improve the API and reliability.
+
+### Use UPGRADE instead of SOCKET
+
+The `SOCKET` export has been **deprecated** in favor of the new `UPGRADE` handler.
+
+**Before (v2.0 and earlier):**
+```ts
+export function SOCKET(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer
+) {
+  // handle connection
+}
+```
+
+**After (v2.1+):**
+```ts
+export function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer,
+  request: import('next/server').NextRequest,
+  context: import('next-ws/server').RouteContext<'/api/ws'>,
+) {
+  // handle connection
+}
+```
+
+**Benefits:**
+- Access to the original HTTP request object
+- Route context for better type safety
+- Async storage support for upgrade handlers
+- More aligned with WebSocket upgrade semantics
+
+### Error Handling Improvements
+
+Version 2.1.0 introduced automatic error catching and handling inside socket handlers.
+
+**What changed:**
+- Errors thrown in your UPGRADE handlers are now caught automatically
+- Connection events are properly emitted on the WebSocket server
+- Double-attaching of upgrade listeners is prevented
+
+**Action required:** None, but you may want to review your error handling code to take advantage of improved error management.
+
+### ESM Build Removed
+
+The ESM build has been dropped in v2.1.0. Next WS now ships as **CommonJS only**.
+
+**What changed:**
+- Only CommonJS (CJS) build is included
+- Package size is reduced
+
+**Action required:** If you were specifically importing the ESM build, update your imports to use the default (CJS) export. Most users will not be affected by this change.
+
+### Optional Catch-All Routes
+
+Version 2.1.0 added support for optional catch-all routes in the matcher.
+
+**What's new:**
+```ts
+// Now supported:
+// app/api/ws/[[...path]]/route.ts
+```
+
+**Action required:** None, this is a new feature.
+
+## Migrating to v2.0
+
+Version 2.0.0 merged the core and CLI packages into a single package.
+
+### Package Consolidation
+
+**Before (v1.x):**
+```bash
+npm install next-ws-core next-ws-cli
+```
+
+**After (v2.0+):**
+```bash
+npm install next-ws ws
+```
+
+**What changed:**
+- The separate `next-ws-core` and `next-ws-cli` packages are now merged into `next-ws`
+- The public API of the core package remains unchanged
+
+**Action required:**
+1. Uninstall the old packages: `npm uninstall next-ws-core next-ws-cli`
+2. Install the new package: `npm install next-ws ws`
+3. Update your imports (if needed) to reference `next-ws` instead of `next-ws-core`
+
+### Client Context Deprecated
+
+The client context has been marked as deprecated in v2.0.2.
+
+**Action required:** If you're using client context, consider migrating to alternative state management solutions.
+
+### basePath Support
+
+Version 2.0.6 added support for Next.js config `basePath`.
+
+**What's new:** If you use `basePath` in your Next.js configuration, WebSocket routes now respect this setting.
+
+**Action required:** None, this is a backward-compatible enhancement.
+
+## Next.js Version Compatibility
+
+Next WS regularly updates to support new Next.js versions. Recent patches have added support for:
+
+- Next.js 16.x (v2.1.6+)
+- Next.js 15.5.x (v2.1.1+)
+- Next.js 15.4.x (v2.0.11+)
+- Next.js 15.3.x (v2.0.7+)
+- Next.js 15.2.x (v2.0.2+)
+
+**Action required:** When updating Next.js, ensure you're using a compatible version of Next WS. Check the [changelog](/advanced/changelog) for the latest supported versions.
+
+## Patch System Changes
+
+Version 2.1.0 migrated the patch system to use an AST parser instead of find/replace.
+
+**What changed:**
+- More reliable patching mechanism
+- Better handling of Next.js internal changes
+- Improved error messages when patching fails
+
+**Action required:** None, but you should notice more reliable patching behavior.
+
+## General Migration Tips
+
+1. **Always run the prepare script**: After upgrading Next WS, make sure to run `npm install` to trigger the prepare script and re-patch Next.js
+
+2. **Check for breaking changes**: Review the [changelog](/advanced/changelog) before upgrading to identify any breaking changes
+
+3. **Test thoroughly**: After migrating, test your WebSocket connections in development before deploying to production
+
+4. **Update TypeScript types**: If using TypeScript, ensure `@types/ws` is installed and up to date
+
+5. **Review deprecation warnings**: Pay attention to console warnings about deprecated features and migrate away from them before they're removed

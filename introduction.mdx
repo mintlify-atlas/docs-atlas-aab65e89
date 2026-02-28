@@ -1,0 +1,87 @@
+---
+title: 'Next WS - WebSocket Support for Next.js'
+description: 'Add WebSocket support to your Next.js app directory without a separate server'
+---
+
+# Next WS
+
+Add WebSocket support to your Next.js app directory without requiring a separate WebSocket server.
+
+`next-ws` is a simple package that enables WebSocket connections directly in your Next.js API routes. Handle real-time communication without the complexity of managing a separate WebSocket server.
+
+<CardGroup cols={2}>
+  <Card
+    title="Installation"
+    icon="download"
+    href="/installation"
+  >
+    Get started by installing next-ws with npm, pnpm, or yarn
+  </Card>
+  <Card
+    title="Quick Start"
+    icon="rocket"
+    href="/quickstart"
+  >
+    Create your first WebSocket route in minutes
+  </Card>
+  <Card
+    title="GitHub Repository"
+    icon="github"
+    href="https://github.com/apteryxxyz/next-ws"
+  >
+    View the source code and contribute to the project
+  </Card>
+  <Card
+    title="Examples"
+    icon="code"
+    href="https://github.com/apteryxxyz/next-ws/tree/main/examples"
+  >
+    Explore chat rooms, custom servers, and more
+  </Card>
+</CardGroup>
+
+## Key Features
+
+<CardGroup cols={2}>
+  <Card title="No Separate Server" icon="server">
+    Handle WebSocket connections directly in your Next.js API routes
+  </Card>
+  <Card title="App Directory Support" icon="folder">
+    Built specifically for Next.js app directory architecture
+  </Card>
+  <Card title="Simple API" icon="code">
+    Export an `UPGRADE` function to handle WebSocket connections
+  </Card>
+  <Card title="TypeScript Ready" icon="typescript">
+    Full TypeScript support with complete type definitions
+  </Card>
+</CardGroup>
+
+## How It Works
+
+Next WS patches your local Next.js installation to enable WebSocket support. You can then create WebSocket endpoints by exporting an `UPGRADE` function from any API route:
+
+```ts
+export function UPGRADE(
+  client: import('ws').WebSocket,
+  server: import('ws').WebSocketServer,
+  request: import('next/server').NextRequest,
+  context: import('next-ws/server').RouteContext<'/api/ws'>,
+) {
+  // Handle WebSocket connections here
+}
+```
+
+<Warning>
+  Next WS is designed for server-based environments. It is **not suitable for serverless platforms** like Vercel, where WebSocket servers are not supported.
+</Warning>
+
+## Requirements
+
+- Next.js 13.5.1 or later
+- Node.js server environment (not serverless)
+- App directory architecture
+
+## Get Started
+
+Ready to add WebSockets to your Next.js app? Follow our [installation guide](/installation) to get started in minutes.

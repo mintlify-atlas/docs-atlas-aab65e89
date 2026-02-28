@@ -1,0 +1,139 @@
+---
+title: How It Works
+description: Learn about the architecture and patching mechanism that enables WebSocket support in Next.js
+---
+
+## Overview
+
+Next WS adds WebSocket support to Next.js by patching the Next.js framework at runtime. This approach allows WebSocket functionality to work seamlessly within the Next.js app directory without requiring modifications to Next.js itself.
+
+## Patching Mechanism
+
+Next WS uses runtime code transformation to modify key Next.js internals. The patches are applied automatically when your Next.js server starts.
+
+### What Gets Patched
+
+Next WS applies several strategic patches to enable WebSocket support:
+
+#### 1. NextNodeServer Constructor
+
+The `setupWebSocketServer` function is injected into the `NextNodeServer` constructor to initialize the WebSocket server:
+
+```js
+// @patch attach-websocket-server
+let nextWs;
+try { nextWs ??= require('next-ws/server') } catch {}
+try { nextWs ??= require(require.resolve('next-ws/server', { paths: [process.cwd()] }) )} catch {}
+nextWs?.setupWebSocketServer(this);
+```
+
+This code attempts to load next-ws and call `setupWebSocketServer`, passing the Next.js server instance.
+
+#### 2. Route HTTP Methods
+
+The `UPGRADE` export is added as an allowed HTTP method in route modules:
+
+```js
+// Adds 'UPGRADE' to the allowed exports
+[
+  ...HTTP_METHODS,
+  'UPGRADE',
+  'SOCKET'
+]
+```
+
+This allows you to export an `UPGRADE` function from your route files, just like you would export `GET` or `POST`.
+
+#### 3. Router Server
+
+Prevents Next.js from immediately closing WebSocket connections on matched routes by commenting out `socket.end()` calls:
+
+```js
+// Transforms:
+return socket.end();
+
+// Into:
+void 0; // socket.end()
+```
+
+#### 4. Headers and Cookies
+
+Adds WebSocket contextual resolution to `headers()` and `cookies()` functions, allowing them to work within WebSocket handlers:
+
+```js
+// @patch headers
+const kRequestStorage = Symbol.for('next-ws.request-store');
+const requestStorage = Reflect.get(globalThis, kRequestStorage);
+const contextualHeaders = requestStorage?.getStore()?.headers;
+if (contextualHeaders) return contextualHeaders;
+```
+
+## Architecture
+
+### HTTP Server Integration
+
+Next WS attaches a WebSocket server to the underlying HTTP server used by Next.js:
+
+```ts
+const httpServer = useHttpServer(() => nextServer.serverOptions?.httpServer);
+const wsServer = useWebSocketServer(() => new WebSocketServer({ noServer: true }));
+```
+
+The WebSocket server runs in `noServer` mode, meaning it doesn't create its own HTTP server but instead piggybacks on Next.js's existing one.
+
+### Upgrade Handler Flow
+
+1. Client sends an HTTP upgrade request to a WebSocket-enabled route
+2. Next.js's HTTP server emits an `'upgrade'` event
+3. Next WS intercepts the event and:
+   - Matches the pathname to a Next.js route
+   - Imports the route module
+   - Checks for an `UPGRADE` export
+   - Upgrades the connection using the ws library
+   - Calls your `UPGRADE` handler with the WebSocket client
+
+```ts
+httpServer.on('upgrade', async (message, socket, head) => {
+  const request = toNextRequest(message);
+  const pathname = request.nextUrl.pathname;
+  
+  const route = findMatchingRoute(nextServer, pathname);
+  const module = await importRouteModule(nextServer, route.filename);
+  const handleUpgrade = module.userland.UPGRADE;
+  
+  wsServer.handleUpgrade(message, socket, head, async (client) => {
+    await handleUpgrade(client, wsServer, request, context);
+  });
+});
+```
+
+### Request Context
+
+Next WS uses Node.js `AsyncLocalStorage` to maintain request context within WebSocket handlers:
+
+```ts
+const requestStorage = useRequestStorage(() => new AsyncLocalStorage());
+
+await requestStorage.run(
+  createRequestStore(request),
+  () => handleUpgrade(client, wsServer, request, context)
+);
+```
+
+This allows Next.js functions like `headers()` and `cookies()` to work inside your WebSocket handlers.
+
+## Compatibility
+
+The patching mechanism is designed to be:
+
+- **Version-specific**: Different patch sets target different Next.js version ranges
+- **Safe**: Patches include markers to prevent double-application
+- **Reversible**: The original Next.js behavior is preserved for non-WebSocket routes
+
+Current patch compatibility:
+```ts
+{
+  name: 'patch-1',
+  versions: '>=13.5.1 <=14.2.32'
+}
+```

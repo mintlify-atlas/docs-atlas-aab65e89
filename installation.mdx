@@ -1,0 +1,96 @@
+---
+title: 'Installation'
+description: 'Install and configure Next WS in your Next.js project'
+---
+
+# Installation
+
+Get started with Next WS by installing the package and patching your Next.js installation.
+
+## Prerequisites
+
+Before installing Next WS, ensure you have:
+
+- Next.js 13.5.1 or later
+- A server-based environment (not serverless)
+- App directory architecture enabled
+
+<Warning>
+  Next WS is **not compatible with serverless platforms** like Vercel. You need a Node.js server environment to run WebSocket servers.
+</Warning>
+
+## Install Dependencies
+
+Next WS requires both the `next-ws` package and its peer dependency `ws`. Install them using your preferred package manager:
+
+<CodeGroup>
+```bash npm
+npm install next-ws ws
+```
+
+```bash pnpm
+pnpm add next-ws ws
+```
+
+```bash yarn
+yarn add next-ws ws
+```
+</CodeGroup>
+
+## Add Prepare Script
+
+Next WS needs to patch your local Next.js installation to enable WebSocket support. Add a `prepare` script to your `package.json` to automate this process:
+
+```json package.json
+{
+  "scripts": {
+    "prepare": "next-ws patch"
+  }
+}
+```
+
+<Tip>
+  The `prepare` script is a [lifecycle script](https://docs.npmjs.com/cli/v10/using-npm/scripts#life-cycle-scripts) that runs automatically after `npm install`, ensuring your Next.js installation is patched every time you install dependencies.
+</Tip>
+
+## Run the Patch
+
+After adding the prepare script, run the installation to apply the patch:
+
+<CodeGroup>
+```bash npm
+npm install
+```
+
+```bash pnpm
+pnpm install
+```
+
+```bash yarn
+yarn install
+```
+</CodeGroup>
+
+The `next-ws patch` command will automatically patch your Next.js installation to support WebSocket connections.
+
+## Verify Installation
+
+You can verify the installation by checking if the `next-ws` command is available:
+
+```bash
+npx next-ws --help
+```
+
+If the installation was successful, you'll see the help output for the Next WS CLI.
+
+## TypeScript Support
+
+Next WS includes full TypeScript support out of the box. No additional configuration is needed. You can import types from `next-ws/server` and `next-ws/client` as needed.
+
+```ts
+import type { RouteContext } from 'next-ws/server';
+```
+
+## Next Steps
+
+Now that you have Next WS installed, you're ready to create your first WebSocket route. Continue to the [Quick Start guide](/quickstart) to build a working example.
