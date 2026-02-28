@@ -1,0 +1,76 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "Next WS",
+  "projectDescription": "WebSocket support for Next.js app directory without a separate server",
+  "theme": "palm",
+  "primaryColor": "#0070f3",
+  "lightColor": "#3291ff",
+  "darkColor": "#0761d1",
+  "navigation": {
+    "groups": [
+      {
+        "group": "Get Started",
+        "pages": [
+          "introduction",
+          "installation",
+          "quickstart"
+        ]
+      },
+      {
+        "group": "Core Concepts",
+        "pages": [
+          "concepts/how-it-works",
+          "concepts/server-setup",
+          "concepts/client-usage"
+        ]
+      },
+      {
+        "group": "Guides",
+        "pages": [
+          "guides/basic-websocket",
+          "guides/chat-application",
+          "guides/custom-server",
+          "guides/error-handling"
+        ]
+      },
+      {
+        "group": "API Reference",
+        "pages": [
+          "api/server",
+          "api/client",
+          "api/cli",
+          "api/types"
+        ]
+      },
+      {
+        "group": "Advanced",
+        "pages": [
+          "advanced/troubleshooting",
+          "advanced/migration",
+          "advanced/changelog"
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "WebSocket support in Next.js app routes",
+    "No separate WebSocket server required",
+    "Automatic Next.js patching via CLI",
+    "Server and client utilities",
+    "Support for dynamic routes and route parameters",
+    "TypeScript support with full type definitions"
+  ],
+  "publicApiSurface": [
+    "UPGRADE handler (server route export)",
+    "setupWebSocketServer (server function)",
+    "getWebSocketServer (server function)",
+    "getHttpServer (server function)",
+    "WebSocketProvider (client component)",
+    "useWebSocket (client hook)",
+    "next-ws patch (CLI command)",
+    "next-ws verify (CLI command)",
+    "RouteContext type",
+    "UpgradeHandler type",
+    "SocketHandler type"
+  ]
+}
